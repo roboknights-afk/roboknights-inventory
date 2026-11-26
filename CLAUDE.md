@@ -3370,3 +3370,35 @@ the same arithmetic; shares round UP to the rupee) and `comp_fees.py`
   `supabase_schema.sql`; until it runs, hosts see a note and members nothing.
   The UPI ID/QR are in the DB and the private `competition-payments` bucket
   (created 2026-11-13 with the service key), never in this public repo.
+
+## Inter-school consent forms emailed automatically (2026-11-26)
+
+Host's request: "automatically send interschool consent forms to individual
+people 2 days before the event". `consent_send.py` (no Streamlit, nothing
+runs at import; tested by `python test_consent_send.py` on made-up data and a
+fake database) is called from the end of `send_due_reminders.py`, so it runs
+in the 9am IST reminder job with the secrets that job already has.
+
+- **Who:** everyone SELECTED for an offline or hybrid event at a competition
+  being attended (not `not_attending`, not `is_past`). Online-only students get
+  nothing, the same rule as the permission slip (`event_mode` copies
+  `slip_roster.default_mode`, which can't be imported here because it pulls in
+  Streamlit through `e2c_import` -> `shared`; keep the two in step). One email
+  per student per competition, however many events.
+- **What:** the same pre-filled .docx the Consent form page gives
+  (`build_consent_docx`), attached to an email to the student's own address,
+  plus a short DM if their Discord is linked.
+- **Two-day competitions get one form per day, both attached** (host's call,
+  over the alternatives of using each event's own day or skipping them). The
+  email lists each day's date, and the files are named "Day 1" / "Day 2".
+  `competition_days` takes the number of days from `competitions.event_days`
+  (saved by the permission slip dialog). The E2C date text the slip dialog
+  reads isn't available to the job, so **a two-day competition with no slip
+  made yet is treated as one day**.
+- **When and once:** competitions 1 or 2 days away, so someone selected late
+  still gets theirs. `event_volunteers.consent_form_sent` (migration at the end
+  of `supabase_schema.sql`) is ticked on every row it covered. A failed email
+  isn't ticked, so the next morning retries. **Until that migration is run,
+  nothing is sent** and the run prints that it was skipped.
+- Logs print counts and competition names only; this repo's Actions logs are
+  public.

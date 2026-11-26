@@ -18,6 +18,7 @@ import requests
 from dotenv import load_dotenv
 from supabase import create_client
 
+from consent_send import send_interschool_consent_forms
 from email_theme import build_message
 from reminder_dms import bot_status_dm, consent_form_dm, send_dm
 
@@ -45,9 +46,10 @@ def _as_date(timestamp):
     return datetime.fromisoformat(timestamp.replace("Z", "+00:00")).date()
 
 
-def send_email(to_email, subject, body):
+def send_email(to_email, subject, body, attachments=()):
     # Branded HTML + the plain text, like every app email (email_theme.py).
-    msg = build_message(os.environ["SMTP_SENDER"], to_email, subject, body)
+    # attachments: (file name, bytes) pairs, e.g. a consent form .docx.
+    msg = build_message(os.environ["SMTP_SENDER"], to_email, subject, body, attachments=attachments)
 
     with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ["SMTP_PORT"])) as server:
         server.starttls()
@@ -489,6 +491,15 @@ send_registration_deadline_reminders()
 send_unread_query_reminders()
 send_unread_exun_reminders()
 send_consent_form_reminders()
+# The inter-school consent form itself, emailed 2 days before (consent_send.py).
+# Its own try, so a problem here can't stop the run reaching the end.
+try:
+    send_interschool_consent_forms(
+        client, date.today(), send_email, send_dm,
+        os.environ.get("APP_URL") or "https://roboknights-dashboard.streamlit.app",
+    )
+except Exception as e:
+    print(f"Inter-school consent forms failed ({type(e).__name__}).")
 
 if discord_failures:
     print(f"Discord posts that did not go out: {', '.join(discord_failures)}")

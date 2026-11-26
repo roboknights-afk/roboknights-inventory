@@ -1319,3 +1319,10 @@ create table if not exists competition_payments (
     reviewed_at     timestamptz,
     unique (competition_id, user_id)
 );
+
+-- Inter-school consent forms emailed automatically (2026-11-26): the 9am
+-- reminder run (consent_send.py) emails each selected student their filled-in
+-- consent form 2 days before the competition, and ticks this on their
+-- event_volunteers rows for it so it's only sent once. Until this column
+-- exists, nothing is sent (the run prints a note saying so).
+alter table event_volunteers add column if not exists consent_form_sent boolean not null default false;
