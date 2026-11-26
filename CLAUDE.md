@@ -3402,3 +3402,13 @@ in the 9am IST reminder job with the secrets that job already has.
   nothing is sent** and the run prints that it was skipped.
 - Logs print counts and competition names only; this repo's Actions logs are
   public.
+- **Sister-club students too (same day, host's request after asking about
+  NYRC):** picks from Exun, D2S etc. (`event_guest_selections`, no account)
+  are emailed the same forms, built from the details on their row (name,
+  adm, grade, section, email from Exun's members sheet). Their email says to
+  reply for corrections instead of pointing at the dashboard, which they
+  can't log in to. No DM (no linked Discord). A pick with no email is
+  skipped. A pick who is also a selected member for that competition (same
+  email) gets only the member email, sent or not. Ticked by
+  `event_guest_selections.consent_form_sent` (its own migration); without
+  it, members still get theirs and only the sister-club students wait.

@@ -1326,3 +1326,9 @@ create table if not exists competition_payments (
 -- event_volunteers rows for it so it's only sent once. Until this column
 -- exists, nothing is sent (the run prints a note saying so).
 alter table event_volunteers add column if not exists consent_form_sent boolean not null default false;
+
+-- Sister-club students get the consent form email too (2026-11-26): the same
+-- "sent once" tick as event_volunteers.consent_form_sent, for picks from
+-- Exun, D2S, CubXL, Digex and Ad-Hoc. Until this column exists, members
+-- still get theirs and only the sister-club students are skipped.
+alter table event_guest_selections add column if not exists consent_form_sent boolean not null default false;

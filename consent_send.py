@@ -9,7 +9,9 @@
 # can check who gets what without sending anything.
 #
 # Who gets one: everyone SELECTED (not just volunteered) for an offline or
-# hybrid event at a competition the club is attending. An online event means
+# hybrid event at a competition the club is attending, including
+# sister-club students (Exun, D2S, ...) a host picked for an event, who have
+# no account (event_guest_selections). An online event means
 # nobody leaves school, so a student whose events are all online gets none
 # (the same rule as the permission slip). A student in two events gets one
 # email, not two. A two-day competition sends one form per day, both in the
@@ -62,11 +64,12 @@ def competition_days(comp):
     return [first + timedelta(days=n) for n in range(n_days)]
 
 
-def forms_to_send(competitions, events, volunteers, users):
+def forms_to_send(competitions, events, volunteers, users, guests=(), member_emails=()):
     """Works out every email to send. Pure: takes plain lists of rows (only
     competitions already in the send window, only unsent selected volunteer
-    rows) and returns one dict per (student, competition):
-    {"user", "competition", "days", "event_names", "volunteer_ids"}.
+    rows and unsent sister-club picks) and returns one dict per (student,
+    competition): {"user", "competition", "days", "event_names",
+    "volunteer_ids", "guest_ids", "is_guest"}.
     "days" is every day of the competition: for a two-day competition the
     student gets a form for BOTH days (host's call, 2026-11-26), so whichever
     day they end up competing on, they have the right one."""
@@ -83,10 +86,41 @@ def forms_to_send(competitions, events, volunteers, users):
             continue
         form = found.setdefault((v["user_id"], comp["competition_id"]), {
             "user": user, "competition": comp, "days": competition_days(comp),
-            "event_names": [], "volunteer_ids": [],
+            "event_names": [], "volunteer_ids": [], "guest_ids": [], "is_guest": False,
         })
         form["event_names"].append(event["name"])
         form["volunteer_ids"].append(v["volunteer_id"])
+
+    # Sister-club students (Exun, D2S, ...) picked in the Finalize team dialog
+    # (2026-11-26, host's request). They have no account, so their details
+    # come from their event_guest_selections row (copied from Exun's members
+    # sheet), keyed by admission no. Someone who is ALSO a selected member for
+    # the same competition (same email address) gets only the member email:
+    # member_emails is {(lower-case email, competition_id)} for every selected
+    # member, sent already or not, so they aren't sent a second one later.
+    member_emails = set(member_emails) | {
+        (f["user"]["email"].strip().lower(), cid) for (_, cid), f in found.items()
+    }
+    for g in guests:
+        event = events_by_id.get(g["event_id"])
+        email = (g.get("email") or "").strip()
+        if not event or not email:
+            continue
+        comp = comps[event["competition_id"]]
+        if (email.lower(), comp["competition_id"]) in member_emails:
+            continue
+        if event_mode(event["name"], comp.get("mode"), comp.get("event_modes")) == "online":
+            continue
+        person = {
+            "name": g.get("name"), "email": email, "grade": g.get("grade"),
+            "section": g.get("section"), "admission_no": g.get("adm"), "discord_user_id": None,
+        }
+        form = found.setdefault(("guest:" + str(g["adm"]).strip().upper(), comp["competition_id"]), {
+            "user": person, "competition": comp, "days": competition_days(comp),
+            "event_names": [], "volunteer_ids": [], "guest_ids": [], "is_guest": True,
+        })
+        form["event_names"].append(event["name"])
+        form["guest_ids"].append(g["guest_id"])
     return list(found.values())
 
 
@@ -115,10 +149,13 @@ def _short(day):
 def email_text(form, app_url):
     comp, days = form["competition"], form["days"]
     events = ", ".join(form["event_names"])
-    fix_line = (
-        f"Something on the form wrong? Download a corrected copy from Consent form on the "
-        f"dashboard, or ask a host: {app_url}"
-    )
+    if form.get("is_guest"):
+        fix_line = "Something on the form wrong? Reply to this email and a RoboKnights host will sort it out."
+    else:
+        fix_line = (
+            f"Something on the form wrong? Download a corrected copy from Consent form on the "
+            f"dashboard, or ask a host: {app_url}"
+        )
     if len(days) == 1:
         day = days[0]
         subject = f"Your consent form for {comp['name']} ({_short(day)})"
@@ -200,9 +237,31 @@ def send_interschool_consent_forms(client, today, send_email, send_dm, app_url):
         u["user_id"]: u for u in client.table("users")
         .select("user_id, name, email, grade, section, admission_no, discord_user_id").execute().data
     }
+    try:
+        guests = (
+            client.table("event_guest_selections").select("guest_id, event_id, adm, name, grade, section, email")
+            .in_("event_id", [e["event_id"] for e in events]).eq("consent_form_sent", False).execute().data
+        )
+    except Exception as e:
+        # Members still get theirs; only the sister-club students wait for the migration.
+        print(f"Sister-club consent forms NOT sent: run the event_guest_selections migration ({type(e).__name__}).")
+        guests = []
+
+    # Every selected member's email per competition, sent already or not, so a
+    # sister-club pick who is also a member is never emailed twice.
+    comp_of_event = {e["event_id"]: e["competition_id"] for e in events}
+    member_emails = set()
+    if guests:
+        for v in (
+            client.table("event_volunteers").select("event_id, user_id")
+            .in_("event_id", list(comp_of_event)).eq("selected", True).execute().data
+        ):
+            email = (users.get(v["user_id"]) or {}).get("email")
+            if email:
+                member_emails.add((email.strip().lower(), comp_of_event[v["event_id"]]))
 
     sent = 0
-    for form in forms_to_send(competitions, events, volunteers, users):
+    for form in forms_to_send(competitions, events, volunteers, users, guests, member_emails):
         subject, body = email_text(form, app_url)
         try:
             send_email(form["user"]["email"], subject, body, form_attachments(form))
@@ -212,8 +271,13 @@ def send_interschool_consent_forms(client, today, send_email, send_dm, app_url):
             continue
         if form["user"].get("discord_user_id"):  # not linked = email only
             send_dm(form["user"]["discord_user_id"], dm_text(form, app_url))
-        client.table("event_volunteers").update({"consent_form_sent": True}).in_(
-            "volunteer_id", form["volunteer_ids"]
-        ).execute()
+        if form["volunteer_ids"]:
+            client.table("event_volunteers").update({"consent_form_sent": True}).in_(
+                "volunteer_id", form["volunteer_ids"]
+            ).execute()
+        if form["guest_ids"]:
+            client.table("event_guest_selections").update({"consent_form_sent": True}).in_(
+                "guest_id", form["guest_ids"]
+            ).execute()
         sent += 1
     print(f"Sent {sent} inter-school consent form(s).")

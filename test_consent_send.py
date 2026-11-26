@@ -47,17 +47,36 @@ VOLUNTEERS = [
 ]
 
 
+GUESTS = [
+    # A sister-club (Exun) student picked for two offline events -> one email.
+    {"guest_id": 500, "event_id": 10, "adm": "R09999", "name": "Guest Student X", "club": "Exun",
+     "grade": 10, "section": "D", "email": "x@example.com", "consent_form_sent": False},
+    {"guest_id": 501, "event_id": 11, "adm": "R09999", "name": "Guest Student X", "club": "Exun",
+     "grade": 10, "section": "D", "email": "x@example.com", "consent_form_sent": False},
+    # Picked only for the online event -> nothing.
+    {"guest_id": 502, "event_id": 12, "adm": "R09998", "name": "Guest Student Y", "club": "D2S",
+     "grade": 9, "section": "A", "email": "y@example.com", "consent_form_sent": False},
+    # No email on file -> nothing (can't be sent).
+    {"guest_id": 503, "event_id": 10, "adm": "R09997", "name": "Guest Student Z", "club": "Digex",
+     "grade": 9, "section": "A", "email": None, "consent_form_sent": False},
+    # Same email as member A (listed in both) -> A's member email only.
+    {"guest_id": 504, "event_id": 10, "adm": "R00001", "name": "Test Student A", "club": "Exun",
+     "grade": 9, "section": "B", "email": "A@example.com", "consent_form_sent": False},
+]
+
+
 class FakeQuery:
     # Just enough of supabase's query builder for consent_send.py.
     def __init__(self, db, table):
         self.db, self.table, self.filters, self.update_values = db, table, [], None
+        self.missing_column = False
 
     def select(self, *_):
         return self
 
     def eq(self, col, val):
-        if col not in self.db.columns.get(self.table, {col}):
-            self.db.missing_column = True
+        if col in self.db.missing.get(self.table, ()):
+            self.missing_column = True
         self.filters.append(lambda r: r.get(col) == val)
         return self
 
@@ -70,7 +89,7 @@ class FakeQuery:
         return self
 
     def execute(self):
-        if self.db.missing_column:
+        if self.missing_column:
             raise RuntimeError("column does not exist")
         rows = [r for r in self.db.tables[self.table] if all(f(r) for f in self.filters)]
         if self.update_values is not None:
@@ -80,14 +99,19 @@ class FakeQuery:
 
 
 class FakeClient:
-    def __init__(self, has_column=True):
+    def __init__(self, has_column=True, guests_have_column=True):
         import copy
         self.tables = {
             "competitions": copy.deepcopy(COMPS), "competition_events": copy.deepcopy(EVENTS),
             "event_volunteers": copy.deepcopy(VOLUNTEERS), "users": copy.deepcopy(USERS),
+            "event_guest_selections": copy.deepcopy(GUESTS),
         }
-        self.columns = {} if has_column else {"event_volunteers": {"selected", "volunteer_id", "event_id", "user_id"}}
-        self.missing_column = False
+        # Columns whose migration "hasn't been run" in this fake database.
+        self.missing = {}
+        if not has_column:
+            self.missing["event_volunteers"] = {"consent_form_sent"}
+        if not guests_have_column:
+            self.missing["event_guest_selections"] = {"consent_form_sent"}
 
     def table(self, name):
         return FakeQuery(self, name)
@@ -126,7 +150,14 @@ assert sorted(forms["a"]["volunteer_ids"]) == [100, 101]
 # The full send, against the fake database.
 client = FakeClient()
 emails, dms = run(client)
-assert sorted(e[0] for e in emails) == ["a@example.com", "b@example.com"], emails
+assert sorted(e[0] for e in emails) == ["a@example.com", "b@example.com", "x@example.com"], emails
+x_email = next(e for e in emails if e[0] == "x@example.com")
+assert "Line Follower, Sumo" in x_email[2] and len(x_email[3]) == 2
+assert "Reply to this email" in x_email[2] and "Consent form on the dashboard" not in x_email[2]
+x_xml = docx_text(x_email[3][0][1])
+assert "Guest Student X" in x_xml and "R09999" in x_xml and "Test Robofest" in x_xml
+guests_sent = {g["guest_id"] for g in client.tables["event_guest_selections"] if g["consent_form_sent"]}
+assert guests_sent == {500, 501}, guests_sent
 a_email = next(e for e in emails if e[0] == "a@example.com")
 assert "Test Robofest" in a_email[1] and "Tue 12 Jan - Wed 13 Jan" in a_email[1], a_email[1]
 assert "Line Follower, Sumo" in a_email[2] and "Day 2: Wednesday, 13 Jan 2027" in a_email[2]
@@ -158,6 +189,10 @@ client.tables["event_volunteers"].append(
     {"volunteer_id": 106, "event_id": 10, "user_id": "c", "selected": True, "consent_form_sent": False})
 emails, _ = run(client)
 assert [e[0] for e in emails] == ["c@example.com"]
+
+# Guest migration not run: members still get theirs, guests wait.
+emails, _ = run(FakeClient(guests_have_column=False))
+assert sorted(e[0] for e in emails) == ["a@example.com", "b@example.com"], emails
 
 # Migration not run: nothing sent, nothing crashes.
 emails, dms = run(FakeClient(has_column=False))
