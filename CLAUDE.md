@@ -3412,3 +3412,11 @@ in the 9am IST reminder job with the secrets that job already has.
   email) gets only the member email, sent or not. Ticked by
   `event_guest_selections.consent_form_sent` (its own migration); without
   it, members still get theirs and only the sister-club students wait.
+- **Bigger guardian table (2026-11-28, host: "the table in the end, enlarge
+  it").** The table filled only half the space under the text, leaving too
+  little room to write and sign. Every row in
+  `static/consent_form_template.docx` now has a minimum height: the signature
+  row 1150 twips, the other rows 800. The form still fits on one A4 page when
+  rendered in Word. Going much higher (1400/950) spilled onto a second page.
+  The same template is used for the stay-back form, so that table is bigger
+  too. The NYRC forms already sent were re-sent with an apology.
