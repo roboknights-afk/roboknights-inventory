@@ -3412,11 +3412,15 @@ in the 9am IST reminder job with the secrets that job already has.
   email) gets only the member email, sent or not. Ticked by
   `event_guest_selections.consent_form_sent` (its own migration); without
   it, members still get theirs and only the sister-club students wait.
-- **Bigger guardian table (2026-11-28, host: "the table in the end, enlarge
-  it").** The table filled only half the space under the text, leaving too
-  little room to write and sign. Every row in
-  `static/consent_form_template.docx` now has a minimum height: the signature
-  row 1150 twips, the other rows 800. The form still fits on one A4 page when
-  rendered in Word. Going much higher (1400/950) spilled onto a second page.
-  The same template is used for the stay-back form, so that table is bigger
-  too. The NYRC forms already sent were re-sent with an apology.
+- **Guardian table squashed on phones (2026-11-28).** The host reported the
+  form "looks broken on phone" while it looked right in Word. The template,
+  which is the school's file exported from Google Docs, wrote table
+  measurements as decimals (`w:w="10425.0"`, cell margins `"100.0"`, also in
+  styles.xml) and gave no cell its own width (`<w:tcW>`). Word copes; phone
+  viewers can squash the table. Fixed in `static/consent_form_template.docx`
+  without changing its look: whole numbers, and `tcW` 2205/8220 on every cell
+  (the template's own grid). A first attempt made the rows taller instead; the
+  host said to keep their format, so that was undone. Phone rendering itself
+  was not verified here (no phone viewer available). NYRC forms were emailed
+  twice on 2026-11-28: the original, then an apology with the taller-row
+  version. The host said not to send a third time.
